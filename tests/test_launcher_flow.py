@@ -11,7 +11,7 @@ class LauncherFlowTests(unittest.TestCase):
         source = Path(__file__).parents[1]
         with tempfile.TemporaryDirectory(prefix="irodori-launcher-") as temp:
             root = Path(temp)
-            for name in ("launcher.ps1", "model-settings.ps1", "runtime-profiles.ps1"):
+            for name in ("launcher.ps1", "model-settings.ps1", "runtime-profiles.ps1", "dependency-fixes.ps1"):
                 shutil.copyfile(source / name, root / name)
             v4 = root / "server"
             (v4 / ".venv/Scripts").mkdir(parents=True)

@@ -17,6 +17,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Root 'logs') | Out-Null
 $Logging=$false
 . (Join-Path $Root 'model-settings.ps1')
 . (Join-Path $Root 'runtime-profiles.ps1')
+. (Join-Path $Root 'dependency-fixes.ps1')
 function Set-LauncherProfile([string]$Model) {
     $script:Profile = Get-InstallerProfile $Root $Model
     $script:App = $Profile.App
@@ -119,8 +120,16 @@ try {
             }
         }
         Set-Location -LiteralPath $App
-        Run $Uv @('python','install',$Profile.PythonVersion)
-        Run $Uv @('sync','--locked','--python',$Profile.PythonVersion,'--extra',$backend)
+        Run $Uv @('python','install',$Profile.PythonVersion,'--no-bin','--no-registry')
+        if ($Profile.Generation -eq 'v5') {
+            Set-InstallerV5DependencyFix $App
+            # Keep the other versions and git revisions in the upstream lock;
+            # re-resolve only the explicit SentencePiece compatibility override.
+            Run $Uv @('lock','--python',$Profile.PythonVersion,'--upgrade-package','sentencepiece')
+            Run $Uv @('sync','--locked','--python',$Profile.PythonVersion,'--extra',$backend,'--no-build-package','sentencepiece')
+        } else {
+            Run $Uv @('sync','--locked','--python',$Profile.PythonVersion,'--extra',$backend)
+        }
         if (-not (Test-Path -LiteralPath '.env')) {
             $config=[IO.File]::ReadAllText((Join-Path $App '.env.example'))
             $legacyContent = ''

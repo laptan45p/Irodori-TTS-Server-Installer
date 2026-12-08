@@ -1,6 +1,20 @@
-# Irodori-TTS-Server-Installer v1.2.0
+# Irodori-TTS-Server-Installer v1.2.1
 
 Windows用の非公式Irodori-TTS-Server簡易インストーラーです。
+
+## v1.2.1: Windows / Python 3.12の導入エラー修正
+
+v5導入時の `Failed to build sentencepiece==0.1.99` を修正しました。
+公式v5ソースの古い `<0.2` 制約を、このInstallerのv5環境だけ
+`[tool.uv].override-dependencies` で `sentencepiece==0.2.3` に補正します。
+0.2.3には [Windows x64 / CPython 3.12用wheel](https://pypi.org/project/sentencepiece/0.2.3/#files) があり、
+SentencePieceをソースからビルドしない指定で導入します。v4環境には適用しません。
+
+すでに導入に失敗している場合も、最新ファイルを既存Installerフォルダーへ上書きし、
+**`01_Install.bat` を再実行して4または5を選択**してください。
+`server-v5`・`tools`・`cache` の削除は不要です。新しい `dependency-fixes.ps1` も必ずコピーします。
+補正前の `pyproject.toml` と `uv.lock` は `.before-v1.2.1.bak` として一度だけ保存します。
+Pythonのユーザー共通binへの登録を行わず、既存の `python3.12.exe` との競合警告も避けます。
 
 ## モデル選択
 
@@ -56,11 +70,15 @@ v5に対応したEmbedding、または話者の参照WAVを用意してくださ
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/model-selection.tests.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/runtime-profiles.tests.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/dependency-fixes.tests.ps1
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
 5種類の選択、不正入力、設定保存とバックアップ、Python/サーバー切り替え、設定移行、
 未導入時の拒否、v4へ戻す操作、v4/v5音声要求の差を確認します。
+Windows / CPython 3.12で0.2.3 wheelの導入と、日本語のencode/decodeも実行確認しました。
+v5のCUDA依存関係の `uv sync --locked --dry-run` は成功し、lockの変更はSentencePieceのみで、
+他のバージョンとGit commitを維持できることを確認しました。
 モデルのダウンロードとGPUでの音声生成は未検証です。利用PCで05を実行して確認してください。
 
 ## 固定する公式ソース
@@ -70,7 +88,10 @@ python -m unittest discover -s tests -p 'test_*.py'
 | v4 | `61012c760f22f7b4a6c21c5c5f8f9e148120b6f9` | 3.10 |
 | v5 | `a469e35d8c81d5615d6af09d8e5c352f42ea4467` | 3.12 |
 
-各commitの `uv.lock` と `uv sync --locked` を使い、推論コードも固定します。
+v4は公式commitの `uv.lock` をそのまま使います。
+v5は公式lockを元に `uv lock --upgrade-package sentencepiece` で補正を反映し、
+その後 `uv sync --locked --no-build-package sentencepiece` を実行します。
+SentencePiece以外のバージョンと推論コードのGit commitは維持します。
 v5のlock内のIrodori-TTSは `2cb61fbec0594815809cb59ed01487b1c7157060` です。
 v5本体をv4の環境へ上書きしません。
 
