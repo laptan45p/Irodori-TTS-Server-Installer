@@ -3,11 +3,8 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $Root=$PSScriptRoot
-$App=Join-Path $Root 'server'
 $Tools=Join-Path $Root 'tools'
 $Uv=Join-Path $Tools 'uv\uv.exe'
-$Python=Join-Path $App '.venv\Scripts\python.exe'
-$Commit='61012c760f22f7b4a6c21c5c5f8f9e148120b6f9'
 $env:UV_PYTHON_INSTALL_DIR=Join-Path $Tools 'python'
 $env:UV_CACHE_DIR=Join-Path $Root 'cache\uv'
 $env:HF_HOME=Join-Path $Root 'cache\huggingface'
@@ -19,6 +16,17 @@ $env:GIT_TERMINAL_PROMPT='0'
 New-Item -ItemType Directory -Force -Path (Join-Path $Root 'logs') | Out-Null
 $Logging=$false
 . (Join-Path $Root 'model-settings.ps1')
+. (Join-Path $Root 'runtime-profiles.ps1')
+function Set-LauncherProfile([string]$Model) {
+    $script:Profile = Get-InstallerProfile $Root $Model
+    $script:App = $Profile.App
+    $script:Python = Join-Path $App '.venv\Scripts\python.exe'
+    $script:Commit = $Profile.Commit
+    $env:VIRTUAL_ENV = $null
+    $env:PYTHONHOME = $null
+    $env:PYTHONPATH = $null
+    $env:UV_PROJECT_ENVIRONMENT = Join-Path $App '.venv'
+}
 function Run([string]$Exe,[string[]]$Arguments) {
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed (exit $LASTEXITCODE)." }
@@ -42,29 +50,38 @@ try {
         $Logging=$true
     }
     if ($Mode -eq 'SelectModel') {
+        $current = Get-ActiveInstallerModel $Root -ForSelection
+        $model = Read-InstallerModel $current
+        Set-LauncherProfile $model
+        Assert-InstallerRuntime $Profile
         $envPath = Join-Path $App '.env'
         if (-not (Test-Path -LiteralPath $envPath -PathType Leaf)) { throw '先に 01_Install.bat を実行してください。' }
         Write-Host '先にサーバーをCtrl+Cで停止してください。切り替え後は02_Start.batで再起動します。'
-        Write-Host 'LargeとSmallでは対応するSpeaker Embeddingが異なります。選んだ基盤モデルに合う声を使ってください。'
-        $model = Read-InstallerModel
+        Write-Host 'v4/v5とLarge/Smallでは対応するSpeaker Embeddingが異なります。選んだ基盤モデルに合う声を使ってください。'
         Save-InstallerModel $envPath $model
+        Save-ActiveInstallerModel $Root $model
         Write-Host '保存しました。02_Start.batで起動してください。' -ForegroundColor Green
     } elseif ($Mode -eq 'Install') {
         Write-Host 'Irodori-TTS-Server 簡易インストーラー' -ForegroundColor Cyan
         Write-Host 'このフォルダへ専用Python/Git/uvを導入します。インターネットと十分な空き容量が必要です。'
+        $model = Read-InstallerModel (Get-ActiveInstallerModel $Root -ForSelection)
+        Set-LauncherProfile $model
+        Write-Host ("Runtime: {0}, Python {1}, {2}" -f $Profile.Generation,$Profile.PythonVersion,$App)
         $backend=Read-Host '実行環境: 1=NVIDIA GPU / 2=CPU（低速） [1]'
         if ($backend -eq '' -or $backend -eq '1') { $backend='cu128' } elseif ($backend -eq '2') { $backend='cpu' } else { throw '1 または 2 を指定してください。' }
         if ($backend -eq 'cu128') {
             if (-not (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue)) { throw 'NVIDIAドライバーが見つかりません。ドライバーをインストールして再実行してください。' }
             Run 'nvidia-smi.exe' @('--query-gpu=name,driver_version,memory.total','--format=csv')
         }
-        $model='Aratako/Irodori-TTS-v4-Large-Quantized/int8-weight-only'
         $bind='0.0.0.0'
         if (-not (Test-Path -LiteralPath (Join-Path $App '.env'))) {
-            $model=Read-InstallerModel
-            $network=Read-Host '接続: 1=同じLANの別PCから利用 / 2=このPCだけ [1]'
-            if ($network -eq '2') { $bind='127.0.0.1' } elseif ($network -notin @('','1')) { throw '1 または 2 を指定してください。' }
-        } else { Write-Host '既存の .env と音声データを保持します。モデル変更は 06_Select_Model.bat で行えます。' }
+            if ($Profile.Generation -eq 'v5' -and (Test-Path -LiteralPath (Join-Path $Root 'server\.env'))) {
+                Write-Host 'v4環境の接続先・ポート・API認証設定をv5環境へ引き継ぎます。'
+            } else {
+                $network=Read-Host '接続: 1=同じLANの別PCから利用 / 2=このPCだけ [1]'
+                if ($network -eq '2') { $bind='127.0.0.1' } elseif ($network -notin @('','1')) { throw '1 または 2 を指定してください。' }
+            }
+        } else { Write-Host '接続設定と音声データを保持し、選択したモデルを設定します。' }
         New-Item -ItemType Directory -Force -Path $Tools | Out-Null
         if (-not (Test-Path -LiteralPath $Uv)) {
             Write-Host 'uv をダウンロードしています...'
@@ -95,29 +112,40 @@ try {
             [IO.File]::WriteAllText((Join-Path $App 'INSTALLER_SOURCE_COMMIT.txt'),$Commit)
         }
         if (-not (Test-Path -LiteralPath (Join-Path $App 'pyproject.toml'))) { throw 'serverフォルダが不完全です。既存データを退避してから再導入してください。' }
+        if ($Profile.Generation -eq 'v5') {
+            $sourceMarker = Join-Path $App 'INSTALLER_SOURCE_COMMIT.txt'
+            if (-not (Test-Path -LiteralPath $sourceMarker) -or [IO.File]::ReadAllText($sourceMarker).Trim() -ne $Commit) {
+                throw 'server-v5のバージョンが異なります。既存フォルダーを残し、新しいInstallerフォルダーで導入してください。'
+            }
+        }
         Set-Location -LiteralPath $App
-        Run $Uv @('python','install','3.10')
-        Run $Uv @('sync','--locked','--python','3.10','--extra',$backend)
+        Run $Uv @('python','install',$Profile.PythonVersion)
+        Run $Uv @('sync','--locked','--python',$Profile.PythonVersion,'--extra',$backend)
         if (-not (Test-Path -LiteralPath '.env')) {
             $config=[IO.File]::ReadAllText((Join-Path $App '.env.example'))
-            $config=$config -replace '(?m)^IRODORI_HF_CHECKPOINT=.*$',("IRODORI_HF_CHECKPOINT="+$model)
-            $config=$config -replace '(?m)^IRODORI_HOST=.*$',("IRODORI_HOST="+$bind)
-            $config=$config -replace '(?m)^IRODORI_TTS_BACKEND=.*$',("IRODORI_TTS_BACKEND="+$backend)
-            if ($backend -eq 'cu128') { $config=$config -replace '(?m)^IRODORI_MODEL_PRECISION=.*$','IRODORI_MODEL_PRECISION=bf16' }
-            $config=$config -replace '(?m)^IRODORI_MODEL_LOAD_TIMEOUT=.*$','IRODORI_MODEL_LOAD_TIMEOUT=1800'
+            $legacyContent = ''
+            $legacyEnv = Join-Path $Root 'server\.env'
+            if ($Profile.Generation -eq 'v5' -and (Test-Path -LiteralPath $legacyEnv)) { $legacyContent = [IO.File]::ReadAllText($legacyEnv) }
+            $config = New-InstallerEnvironment $config $legacyContent $model $backend $bind
             [IO.File]::WriteAllText((Join-Path $App '.env'),$config,(New-Object Text.UTF8Encoding($false)))
+        } else {
+            $currentConfig = [IO.File]::ReadAllText((Join-Path $App '.env'))
+            if ((Get-InstallerSetting $currentConfig 'IRODORI_HF_CHECKPOINT') -ne $model -or (Get-InstallerSetting $currentConfig 'IRODORI_CHECKPOINT')) {
+                Save-InstallerModel (Join-Path $App '.env') $model
+            }
         }
         Run $Python @((Join-Path $Root 'check_environment.py'))
         if ($backend -eq 'cu128') {
             Run $Python @((Join-Path $Root 'check_environment.py'),'--require-cuda')
         }
-        [IO.File]::WriteAllText((Join-Path $Root 'installed-backend.txt'),$backend)
+        [IO.File]::WriteAllText($Profile.BackendMarker,$backend)
+        Save-ActiveInstallerModel $Root $model
         Write-Host 'インストール完了！ 02_Start.bat で起動してください。モデルは初回の音声生成時にダウンロードします。' -ForegroundColor Green
     } else {
-        if (-not (Test-Path -LiteralPath $Python)) { throw '先に 01_Install.bat を実行してください。' }
+        Set-LauncherProfile (Get-ActiveInstallerModel $Root)
+        Assert-InstallerRuntime $Profile
         Set-Location -LiteralPath $App
         if ($Mode -eq 'Start') {
-            if (-not (Test-Path -LiteralPath (Join-Path $Root 'installed-backend.txt'))) { throw 'インストールが未完了です。01_Install.bat を再実行してください。' }
             Use-InstallerModelSettings (Join-Path $App '.env')
             $port=Get-Setting 'IRODORI_PORT' '8088'
             Write-Host "接続確認: http://127.0.0.1:$port/health"
@@ -128,7 +156,7 @@ try {
         } elseif ($Mode -eq 'Login') {
             Run $Python @((Join-Path $Root 'hf_login.py'))
         } elseif ($Mode -eq 'Test') {
-            Run $Python @((Join-Path $Root 'test_speech.py'))
+            Run $Python @((Join-Path $Root 'test_speech.py'),'--generation',$Profile.Generation)
         } else {
             Run $Python @((Join-Path $Root 'check_environment.py'))
             $port=Get-Setting 'IRODORI_PORT' '8088'

@@ -1,16 +1,23 @@
 ﻿$InstallerModels = @(
     'Aratako/Irodori-TTS-v4-Large-Quantized/int8-weight-only',
     'Aratako/Irodori-TTS-v4.1-Small',
-    'Aratako/Irodori-TTS-v4.1-Small-Quantized/int8-weight-only'
+    'Aratako/Irodori-TTS-v4.1-Small-Quantized/int8-weight-only',
+    'Aratako/Irodori-TTS-v5-Small',
+    'Aratako/Irodori-TTS-v5-Small-Quantized/int8-weight-only'
 )
 
-function Read-InstallerModel {
+function Read-InstallerModel([string]$CurrentModel = '') {
     Write-Host '1 = v4 Large INT8 (weight-only)'
     Write-Host '2 = v4.1-Small Original'
     Write-Host '3 = v4.1-Small INT8 (weight-only)'
-    $choice = (Read-Host 'Model [1]').Trim()
-    if ($choice -eq '') { $choice = '1' }
-    if ($choice -notin @('1', '2', '3')) { throw 'Select 1, 2, or 3. No settings were changed.' }
+    Write-Host '4 = v5-Small Original (Python 3.12)'
+    Write-Host '5 = v5-Small INT8 (weight-only, Python 3.12)'
+    $default = 1
+    $currentIndex = [array]::IndexOf($InstallerModels, $CurrentModel)
+    if ($currentIndex -ge 0) { $default = $currentIndex + 1 }
+    $choice = (Read-Host "Model [$default]").Trim()
+    if ($choice -eq '') { $choice = [string]$default }
+    if ($choice -notin @('1', '2', '3', '4', '5')) { throw 'Select 1, 2, 3, 4, or 5. No settings were changed.' }
     return $InstallerModels[[int]$choice - 1]
 }
 

@@ -1,8 +1,11 @@
 /server/
+/server-v5/
 /tools/
 /cache/
 /logs/
 /installed-backend.txt
+/installed-backend-v5.txt
+/active-model.txt
 /test-output.wav
 *.bak
 *.tmp

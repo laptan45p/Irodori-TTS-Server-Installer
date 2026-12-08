@@ -1,4 +1,4 @@
-# Irodori-TTS-Server-Installer v1.1.0
+# Irodori-TTS-Server-Installer v1.2.0
 
 Windows用の非公式Irodori-TTS-Server簡易インストーラーです。
 
@@ -9,6 +9,12 @@ Windows用の非公式Irodori-TTS-Server簡易インストーラーです。
 | 1（既定） | v4 Large INT8 | `Aratako/Irodori-TTS-v4-Large-Quantized/int8-weight-only` |
 | 2 | v4.1-Small オリジナル | `Aratako/Irodori-TTS-v4.1-Small` |
 | 3 | v4.1-Small INT8 | `Aratako/Irodori-TTS-v4.1-Small-Quantized/int8-weight-only` |
+| 4 | v5-Small オリジナル | `Aratako/Irodori-TTS-v5-Small` |
+| 5 | v5-Small INT8 | `Aratako/Irodori-TTS-v5-Small-Quantized/int8-weight-only` |
+
+v4系は `server` / Python 3.10、v5系は `server-v5` / Python 3.12に分けて導入します。
+公式のv5推論コードはv4以前のモデルに非対応のため、モデル選択に合わせて実行環境を切り替えます。
+初期選択は従来どおり1です。次回からEnterで現在の選択を保持します。
 
 ## はじめかた
 
@@ -21,24 +27,52 @@ Windows用の非公式Irodori-TTS-Server簡易インストーラーです。
 
 1. サーバーをCtrl+Cで停止します。
 2. 最新のファイルを既存Installerフォルダーへ上書きします。`server`・`tools`・`cache` は残します。
-3. **`06_Select_Model.bat`** を実行し、1〜3から選びます。
-4. `02_Start.bat` で再起動します。
+3. **v5の初回導入は `01_Install.bat`** を実行し、4または5と実行環境を選びます。専用Python・依存関係を導入します。
+4. 導入後は **`06_Select_Model.bat`** で1〜5を選べます。未導入の実行環境を選んだ場合は、設定を変えずに導入手順を案内します。
+5. `02_Start.bat` で再起動します。`05_Test_Speech.bat` で音声生成を確認してください。
 
 変更前の `.env` は `server/.env.before-model-日時-ID.bak` に自動バックアップします。
 モデル以外の設定と音声ファイルは保持します。古いローカルチェックポイント指定は解除します。
 起動時は、この環境の `.env` に保存したモデル指定を使います。
-`01_Install.bat` の再実行では既存のモデル設定を保持します。
+`01_Install.bat` の再実行でもモデルを選べます。既定値は現在のモデルです。
+有効なモデルは `active-model.txt` に記録し、起動・診断・HFログイン・音声テストの実行環境を共通に切り替えます。
 
-LargeとSmallでは対応するSpeaker Embeddingが異なります。基盤モデルに合う音声を選んでください。
-Companion側のURLを変更する必要はありません。
+v5を初めて導入する際、既存v4の接続アドレス・ポート・API認証・APIモデル名・生成待ち時間を引き継ぎます。
+v4の `.env` と環境は保持します。v4へ戻す場合は06で1〜3を選んで起動し直してください。
+両環境とも既定ポート8088を使うため、切り替え前に起動中サーバーをCtrl+Cで停止してください。
+
+v5の登録音声は `server-v5/voices` に配置します。既存v4のEmbeddingや潜在表現は自動コピーしません。
+v5に対応したEmbedding、または話者の参照WAVを用意してください。v4のEmbeddingの互換性は未検証です。
+ポートを引き継いだ場合、Companion側のURLを変更する必要はありません。
+
+**Companion側もv5のAPIに対応した版が必要です。** v5では旧 `irodori.caption` を受け付けず、
+声の指定は `voice_caption`、話し方は `style_caption` に分かれます。
+同梱05の音声テストは、選択した環境に合わせてv4/v5の要求を送り分けます。
 
 詳細は [README.txt](README.txt) を参照してください。
 
 ## 検証
 
-PowerShellで `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/model-selection.tests.ps1` を実行できます。
-3種類の選択、不正入力、設定保存とバックアップ、起動時のモデル指定を確認します。
-モデルのダウンロードとGPUでの音声生成は未検証です。
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/model-selection.tests.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/runtime-profiles.tests.ps1
+python -m unittest discover -s tests -p 'test_*.py'
+```
+
+5種類の選択、不正入力、設定保存とバックアップ、Python/サーバー切り替え、設定移行、
+未導入時の拒否、v4へ戻す操作、v4/v5音声要求の差を確認します。
+モデルのダウンロードとGPUでの音声生成は未検証です。利用PCで05を実行して確認してください。
+
+## 固定する公式ソース
+
+| 環境 | 公式サーバーcommit | Python |
+|---|---|---|
+| v4 | `61012c760f22f7b4a6c21c5c5f8f9e148120b6f9` | 3.10 |
+| v5 | `a469e35d8c81d5615d6af09d8e5c352f42ea4467` | 3.12 |
+
+各commitの `uv.lock` と `uv sync --locked` を使い、推論コードも固定します。
+v5のlock内のIrodori-TTSは `2cb61fbec0594815809cb59ed01487b1c7157060` です。
+v5本体をv4の環境へ上書きしません。
 
 ## 由来
 

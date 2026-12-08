@@ -7,15 +7,18 @@ function Read-Host { return $script:TestChoice }
 $expected = @(
     'Aratako/Irodori-TTS-v4-Large-Quantized/int8-weight-only',
     'Aratako/Irodori-TTS-v4.1-Small',
-    'Aratako/Irodori-TTS-v4.1-Small-Quantized/int8-weight-only'
+    'Aratako/Irodori-TTS-v4.1-Small-Quantized/int8-weight-only',
+    'Aratako/Irodori-TTS-v5-Small',
+    'Aratako/Irodori-TTS-v5-Small-Quantized/int8-weight-only'
 )
-foreach ($index in 0..2) {
+foreach ($index in 0..4) {
     $script:TestChoice = [string]($index + 1)
     Assert ((Read-InstallerModel) -ceq $expected[$index]) "Choice $($index + 1) model ID"
 }
 $script:TestChoice = ''
 Assert ((Read-InstallerModel) -ceq $expected[0]) 'Enter keeps Large INT8 as default'
-foreach ($invalid in @('0', '4', 'abc', '-1', '1.0')) {
+Assert ((Read-InstallerModel $expected[4]) -ceq $expected[4]) 'Enter retains active v5 model'
+foreach ($invalid in @('0', '6', 'abc', '-1', '1.0')) {
     $script:TestChoice = $invalid
     $failed = $false
     try { $null = Read-InstallerModel } catch { $failed = $true }
@@ -43,7 +46,7 @@ try {
         Assert ($env:IRODORI_CHECKPOINT.Trim() -eq '') 'Launch masks inherited local checkpoint'
     }
     $backups = @(Get-ChildItem -LiteralPath $tempRoot -Force -Filter '*.bak')
-    Assert ($backups.Count -eq 3) 'Keep separate backups for all three changes'
+    Assert ($backups.Count -eq 5) 'Keep separate backups for all five changes'
     foreach ($backup in $backups) { Assert ([IO.File]::ReadAllText($backup.FullName) -ceq $fixture) 'Backup equals original config' }
     $minimal = Set-InstallerModelContent "IRODORI_PORT=8088`n" $expected[1]
     Assert ((Get-InstallerSetting $minimal 'IRODORI_HF_CHECKPOINT') -ceq $expected[1]) 'Append missing keys'
